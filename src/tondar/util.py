@@ -1,3 +1,4 @@
+import mimetypes
 import os
 import re
 import sys
@@ -197,3 +198,61 @@ def clean_page_title(title):
     """'(497) Song name - YouTube' -> 'Song name'."""
     title = re.sub(r"^\(\d+\+?\)\s*", "", title or "").strip()
     return re.sub(r"\s+[-|–·]\s+(YouTube|Aparat|آپارات|Vimeo|Dailymotion|Instagram|Facebook|X|Twitter|TikTok)$", "", title, flags=re.I)
+
+
+# Words streaming servers name their files with; they say nothing about the video.
+WEAK_WORDS = {
+    "master", "chunk", "chunks", "chunklist", "playlist", "index", "manifest", "stream", "streams", "media",
+    "video", "audio", "videoplayback", "playback", "play", "player", "embed", "hls", "dash", "live", "main",
+    "output", "out", "file", "source", "src", "prog", "variant", "rendition", "init", "seg", "segment", "frag",
+    "fragment", "download", "get", "mobile", "low", "high", "medium", "sd", "hd", "fhd", "uhd", "auto", "default",
+    "mp4", "m3u8", "mpd", "ts", "h264", "h265", "hevc", "avc", "aac", "untitled", "unknown", "track",
+}
+
+
+def is_weak_name(name):
+    """A name made by a streaming server ("master.m3u8", "chunklist_b1200", "1080p", a UUID…)."""
+    stem, dot, ext = (name or "").strip().rpartition(".")
+    if not dot or not re.fullmatch(r"[A-Za-z0-9]{1,5}", ext):
+        stem = (name or "").strip()
+    stem = re.sub(r"\s*\(\d+\)$", "", stem)
+    if re.fullmatch(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", stem, re.I):
+        return True
+    if re.fullmatch(r"[0-9a-f]{16,}", stem, re.I):
+        return True
+    words = [w for w in re.split(r"[\W_]+", stem.lower()) if w]
+    # Numbers alone may be an episode ("05", "e05"): only long ids and picture sizes mean nothing.
+    weak = [w in WEAK_WORDS or w.rstrip("0123456789") in WEAK_WORDS
+            or bool(re.fullmatch(r"\d{3,4}p|\d+x\d+|\d{6,}", w)) for w in words]
+    return not words or (any(weak) and all(
+        ok or re.fullmatch(r"\d+[pk]?|[a-z]{1,2}\d+", w) for ok, w in zip(weak, words)))
+
+
+def media_name(info, url, page_title):
+    """Name for a video yt-dlp looked up: its title, unless that only comes from the link of the
+    stream ("master"); then the title of the page the link was found on."""
+    title = info.get("title") or ""
+    page = clean_page_title(page_title)
+    if not page or is_weak_name(page):
+        return title or page
+    if not title:
+        return page
+    if (info.get("extractor_key") or "").lower() not in ("generic", "html5mediaembed"):
+        return title  # the site's own extractor knows the real title
+    if urllib.parse.urlparse(url).path.lower().endswith((".m3u8", ".mpd")) or is_weak_name(title):
+        return page
+    return title
+
+
+def file_name(name, page_title, ctype=""):
+    """Name for a file: the server's, unless it is a meaningless one of a video or audio file;
+    then the title of the page it was found on (with the file's extension)."""
+    page = clean_page_title(page_title)
+    if not page or is_weak_name(page) or not is_weak_name(name):
+        return name
+    base = (ctype or "").split("/")[0].lower()
+    is_media = category_for(name) in ("Video", "Music")
+    if not is_media and base not in ("video", "audio"):
+        return name
+    ext = "." + name.rsplit(".", 1)[-1].lower() if is_media else mimetypes.guess_extension(ctype) or ""
+    return sanitize_filename(page + ext, name)

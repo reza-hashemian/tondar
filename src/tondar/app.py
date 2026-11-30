@@ -225,6 +225,7 @@ class App(Adw.Application):
             item.title = sanitize_filename(clean_page_title(req.get("title") or ""), "")
             item.folder, item.auto_folder = m.pick_folder(item.title or url, "media", audio)
         else:
+            item.title = sanitize_filename(clean_page_title(req.get("title") or ""), "")
             item.folder, item.auto_folder = m.pick_folder(name or url)
             if name:
                 item.filename = unique_path(item.folder, name, m.taken_paths())

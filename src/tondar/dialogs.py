@@ -22,8 +22,8 @@ from .media import (
 )
 from .net import display_proxy, test_proxy
 from .util import (
-    MACOS, WINDOWS, app_dir, category_for, clean_page_title, human_size, human_time, looks_like_media_page,
-    sanitize_filename,
+    MACOS, WINDOWS, app_dir, category_for, clean_page_title, file_name, human_size, human_time, looks_like_media_page,
+    media_name, sanitize_filename,
 )
 from .window import show_in_folder
 
@@ -202,6 +202,12 @@ class AddWindow(Adw.Window):
     @property
     def is_media(self):
         return self.mode_row.get_selected() == 1
+
+    def _request_title(self):
+        """Title of the page the link was found on ("" once another address is typed)."""
+        if self.url_row.get_text().strip() != (self.request.get("url") or "").strip():
+            return ""
+        return self.request.get("title") or ""
 
     def update_pending(self, count):
         if count:
@@ -503,8 +509,9 @@ class AddWindow(Adw.Window):
                 parts.append("signed in with " + (self.manager.settings.get("cookies_browser", "").capitalize()
                                                   if self._cookie_mode == "browser" else "your browser's sign-in"))
             self.info_row.set_subtitle("  ·  ".join(p for p in parts if p) or "Ready")
-            if not self._name_edited and info.get("title"):
-                self._set_name(sanitize_filename(info["title"]))
+            name = media_name(info, self.url_row.get_text().strip(), self._request_title())
+            if not self._name_edited and name:
+                self._set_name(sanitize_filename(name))
         else:
             size, ranges, name, ctype = result
             self._probe_size = size
@@ -516,7 +523,7 @@ class AddWindow(Adw.Window):
             text += "  ·  resumable" if ranges else "  ·  server doesn't support resume"
             self.info_row.set_subtitle(f"{text}  ·  {ctype}")
             if not self._name_edited and name:
-                self._set_name(name)
+                self._set_name(file_name(name, self._request_title(), ctype))
         return False
 
     def _show_links(self, result):
@@ -673,6 +680,8 @@ class AddWindow(Adw.Window):
             item.kind, item.title, item.media_format = "media", _stem(name), "bv*+ba/b"
         else:
             item.filename = name
+            if not name:  # named when it starts, maybe after the page
+                item.title = sanitize_filename(clean_page_title(self._request_title()), "")
             item.size = self._probe_size
         item.clip_start, item.clip_end = clip_start, clip_end
         item.scheduled = scheduled

@@ -9,7 +9,7 @@ import urllib.error
 import urllib.request
 
 from .net import proxy_handlers
-from .util import filename_from_disposition, filename_from_url, unique_path
+from .util import file_name, filename_from_disposition, filename_from_url, unique_path
 
 CHUNK = 64 * 1024
 MIN_SPLIT = 1024 * 1024  # never split a segment that has less than 2 MiB left
@@ -129,11 +129,11 @@ class HttpTask:
         self.opener = build_opener(it, self.proxy)
 
         if not it.filename or it.size < 0 or not it.segments or not os.path.exists(it.path + ".part"):
-            size, ranges, name, _ = probe(it, self.opener)
+            size, ranges, name, ctype = probe(it, self.opener)
             it.size, it.resumable = size, ranges and size > 0
             it.segments = []
             if not it.filename:
-                name = name or "download"
+                name = file_name(name or "download", it.title, ctype)
                 if self.resolve_folder:
                     # Sorted into sub-folders by the real name, not by a guess from the link: every
                     # episode of a series ends up in the same folder.
